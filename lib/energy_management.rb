@@ -24,6 +24,7 @@ class EnergyManagement
   DEFAULT_GENSET_DEACTIVATION_SOC = 95
 
   BATTERY_CAPACITY_KWH = 31.8 * 2
+  DEFICIT_MARGIN = 1.25 # headroom for load/forecast/SoC estimate errors
 
   # Fallback hourly load profile (kW) derived from observed data (Apr 9-12)
   HOURLY_LOAD_FALLBACK_KW = [
@@ -671,11 +672,10 @@ class EnergyManagement
 
     return DEFAULT_GENSET_DEACTIVATION_SOC if prev_time == now
 
-    # Account for energy already in the battery above the activation threshold.
-    # Only the gap beyond that buffer needs to come from the genset.
-    current_buffer_kwh = ((current_soc - DEFAULT_GENSET_ACTIVATION_SOC) / 100.0) * BATTERY_CAPACITY_KWH
-    net_deficit = worst_deficit_kwh + current_buffer_kwh
-    worst_deficit_soc = net_deficit < 0 ? (-net_deficit / BATTERY_CAPACITY_KWH) * 100 : 0
+    # Stop once the battery holds the worst deficit on top of the activation
+    # threshold, so one run lasts until solar takes over. The target is absolute
+    # (independent of current SoC) so it doesn't drop as the genset charges.
+    worst_deficit_soc = (-worst_deficit_kwh * DEFICIT_MARGIN / BATTERY_CAPACITY_KWH) * 100
     deficit_target = DEFAULT_GENSET_ACTIVATION_SOC + worst_deficit_soc
 
     # Keep running until forecasted solar surplus can push the battery to 90% SoC.
