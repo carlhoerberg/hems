@@ -400,7 +400,7 @@ class EnergyManagement
     HEATERS.reverse_each do |heater|
       next unless heater_on?(heater)
       next if heater_keep_running?(heater, battery_full, forecast_full, solar_w, tank_pct)
-      turn_off_heater(heater, "soc=#{soc.round}% solar=#{solar_w.round}W forecast_full=#{forecast_full} tank=#{tank_pct&.round}%")
+      turn_off_heater(heater, "soc=#{soc.round}% solar=#{solar_w.round}W battery=#{total_battery_charging_power.round}W forecast_full=#{forecast_full} tank=#{tank_pct&.round}%")
       return
     end
 
@@ -418,18 +418,20 @@ class EnergyManagement
   # Mode A: battery full, dump excess into heater. Activation requires the
   # solar arrays to actually be curtailed; keep-on only requires SoC >= stop
   # threshold so passing clouds don't flap the heater off.
-  # Mode B: forecast still expects the battery to reach 100% AND current solar
-  # output covers the heater's draw — start absorbing solar earlier.
+  # Mode B: forecast still expects the battery to reach 100% AND the battery is
+  # currently charging by more than the heater's draw — start absorbing solar
+  # earlier. Keep on only while the battery isn't discharging, so the heater
+  # never drains the battery.
   # Mode C: ETA tank charge below the heater's start threshold — boost the
   # tank regardless of battery state, hold on until the stop threshold.
   def heater_should_start?(heater, battery_full, forecast_full, solar_w, tank_pct)
     # return true if tank_pct && tank_pct < heater[:tank_start_pct]
-    (battery_full && solar_excess?) || (forecast_full && solar_w > heater_w(heater))
+    (battery_full && solar_excess?) || (forecast_full && total_battery_charging_power > heater_w(heater))
   end
 
   def heater_keep_running?(heater, battery_full, forecast_full, solar_w, tank_pct)
     # return true if tank_pct && tank_pct < heater[:tank_stop_pct]
-    battery_full || (forecast_full && solar_w > heater_w(heater))
+    battery_full || (forecast_full && total_battery_charging_power >= 0)
   end
 
   def tank_charge_status
