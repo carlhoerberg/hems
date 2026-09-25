@@ -392,7 +392,9 @@ class EnergyManagement
     soc = battery_soc
     currents = @phase_current_history.last
     solar_w = total_solar_power
-    forecast_full = forecast_fills_battery?(soc)
+    # While the genset runs, battery charging power includes genset power, so
+    # it no longer reflects solar surplus — don't run heaters on the forecast.
+    forecast_full = !genset_running? && forecast_fills_battery?(soc)
     battery_full = soc >= SOLAR_EXCESS_HEATER_STOP_SOC
     tank_pct = tank_charge_status
 
