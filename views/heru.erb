@@ -3,9 +3,13 @@ heru_temperature{name="Outdoor"} <%=m[:outdoor_temperature]%>
 heru_temperature{name="Supply"} <%=m[:supply_air_temperature]%>
 heru_temperature{name="Exhaust"} <%=m[:exhaust_air_temperature]%>
 heru_temperature{name="Waste"} <%=m[:waste_air_temperature]%>
+<%if m[:water_temperature]%>
 heru_temperature{name="Water"} <%=m[:water_temperature]%>
+<%end%>
 heru_temperature{name="Heat recovery wheel"} <%=m[:heat_recovery_wheel_temperature]%>
+<%if m[:room_temperature]%>
 heru_temperature{name="Room"} <%=m[:room_temperature]%>
+<%end%>
 
 # TYPE heru_temperature_setpoint gauge
 heru_temperature_setpoint <%=settings[:temperature_setpoint]%>

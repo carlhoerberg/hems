@@ -14,7 +14,7 @@
     </form>
     <form method="post">
       <label>Temperature setpoint
-        <input type="number" name="temperature_setpoint" min="15" max="40" step="1" value="<%=settings[:temperature_setpoint]%>">
+        <input type="number" name="temperature_setpoint" min="15" max="<%=settings[:maximum_temperature]%>" step="1" value="<%=settings[:temperature_setpoint]%>">
       </label>
       <input type="submit" value="Set">
     </form>

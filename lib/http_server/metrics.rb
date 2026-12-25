@@ -54,7 +54,8 @@ class HTTPServer
           @@casa.result_with_hash({ t:, casa: @devices.casa })
         when "/metrics/heru"
           heru = @devices.heru
-          @@heru.result_with_hash({ t:, m: heru.measurements, settings: heru.settings, modes: heru.modes, alarms: heru.alarms })
+          settings = heru.settings
+          @@heru.result_with_hash({ t:, m: heru.measurements(settings), settings:, modes: heru.modes, alarms: heru.alarms })
         when "/metrics/grundfos"
           @@grundfos.result_with_hash({ t:, grundfos: @devices.grundfos })
         when "/metrics/lk"

@@ -15,12 +15,13 @@ class HTTPServer
         res.content_type = "text/plain"
         res.body = @heru.outdoor_temperature.to_s
       else
+        settings = @heru.settings
         res.content_type = "text/html"
         res.body = @@view.result_with_hash({
           modes: @heru.modes,
           alarms: @heru.alarms,
-          measurements: @heru.measurements,
-          settings: @heru.settings,
+          measurements: @heru.measurements(settings),
+          settings:,
         })
       end
     end

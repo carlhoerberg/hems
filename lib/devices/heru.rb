@@ -11,6 +11,7 @@ class Devices
                     startup_2nd_phase heating recovering_heat_cold cooling co2_boost rh_boost].freeze
     FAN_SPEEDS = ["Off", "Min", "Std", "Mod", "Max"].freeze
     REGULATION_MODES = ["Supply", "Exhaust", "Room"].freeze
+    FLOW_DIRECTIONS = ["Right", "Left"].freeze
 
     def initialize(host = "192.168.0.5", port = 502, unit: 1)
       @modbus = Modbus::TCP.new(host, port).unit(unit)
@@ -66,29 +67,32 @@ class Devices
       }
     end
 
-    def temperatures
+    # Water and room are only included when the unit uses those sensors,
+    # the registers read ~58 °C when nothing is connected
+    def temperatures(settings = self.settings)
       v = @modbus.read_input_registers(1, 7).pack("n*").unpack("s>*")
       {
         outdoor: v[0] / 10.0,
         supply: v[1] / 10.0,
         exhaust: v[2] / 10.0, # extract air, from the rooms
         waste: v[3] / 10.0,   # air blown out
-        water: v[4] / 10.0,
+        water: (v[4] / 10.0 if settings[:water_heater_connected]),
         heat_recovery_wheel: v[5] / 10.0,
-        room: v[6] / 10.0,
-      }
+        room: (v[6] / 10.0 if settings[:regulation_mode] == "Room"),
+      }.compact
     end
 
-    def measurements
+    # Water and room temperature are left out when unused, see #temperatures
+    def measurements(settings = self.settings)
       v = @modbus.read_input_registers(1, 32).pack("n*").unpack("s>*")
       {
         outdoor_temperature: v[0] / 10.0,
         supply_air_temperature: v[1] / 10.0,
         exhaust_air_temperature: v[2] / 10.0,
         waste_air_temperature: v[3] / 10.0,
-        water_temperature: v[4] / 10.0,
+        water_temperature: (v[4] / 10.0 if settings[:water_heater_connected]),
         heat_recovery_wheel_temperature: v[5] / 10.0,
-        room_temperature: v[6] / 10.0,
+        room_temperature: (v[6] / 10.0 if settings[:regulation_mode] == "Room"),
         supply_pressure: v[10] / 10.0,
         exhaust_pressure: v[11] / 10.0,
         relative_humidity: v[12] / 10.0,
@@ -109,7 +113,7 @@ class Devices
         current_cooling_power: (v[29] * 100 / 255.0).round(1),
         supply_fan_control_voltage: v[30] / 10.0,
         exhaust_fan_control_voltage: v[31] / 10.0,
-      }
+      }.compact
     end
 
     def outdoor_temperature
@@ -168,13 +172,18 @@ class Devices
       alarms.except(*INPUT_KEYS, *STATE_KEYS).select { |_, v| v }.keys
     end
 
-    # 15-40 °C
+    # 15 °C to #maximum_temperature
     def temperature_setpoint
       read "4x00002"
     end
 
     def temperature_setpoint=(value)
-      write "4x00002", value.round.clamp(15, 40)
+      write "4x00002", value.round.clamp(15, maximum_temperature)
+    end
+
+    # Highest selectable temperature setpoint, 15-40 °C
+    def maximum_temperature
+      read "4x00048"
     end
 
     # 0 = Off, 1 = Min, 2 = Std, 3 = Mod, 4 = Max, AC fans only
@@ -216,7 +225,7 @@ class Devices
         max_exhaust_fan_speed: v[6],
         min_supply_temperature: v[9],
         max_supply_temperature: v[10],
-        regulation_mode: v[11],
+        regulation_mode: REGULATION_MODES.fetch(v[11], v[11]),
         snc_indoor_outdoor_diff_limit: v[12] / 10.0,
         snc_exhaust_low_limit: v[13],
         snc_exhaust_high_limit: v[14],
@@ -237,10 +246,10 @@ class Devices
         filter_change_period: v[43],
         sensor_calibration: v[46] / 10.0,
         maximum_temperature: v[47],
-        water_heater_connected: v[49],
-        electric_heater_connected: v[50],
-        cooler_connected: v[51],
-        flow_direction: v[52],
+        water_heater_connected: v[49] != 0,
+        electric_heater_connected: v[50] != 0, # reads 255 when on
+        cooler_connected: v[51] != 0,
+        flow_direction: FLOW_DIRECTIONS.fetch(v[52], v[52]),
       }
     end
 
