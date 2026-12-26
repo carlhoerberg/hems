@@ -23,12 +23,33 @@ Main application at: [lib/energy_management.rb](lib/energy_management.rb)
 * [UniFi network](lib/devices/unifi.rb) — networking/WiFi, HTTPS/JSON
 * [Ecowitt weather station](lib/devices/ecowitt.rb) — weather station, Modbus RTU
 * [Östberg HERU](lib/devices/heru.rb) — FTX ventilation, Modbus TCP (9600 baud through a Waveshare RS485 gateway)
-* [Wallas 40 EA](lib/devices/wallas.rb) — cabin diesel heater, BLE through [bin/wallas_agent](bin/wallas_agent), cloud HTTPS as fallback (see below)
+* [Wallas 40 EA](lib/devices/wallas.rb) — cabin diesel heater, monitored through the Wallas cloud, HTTPS/JSON (see below)
 
-## Wallas 40 EA cabin heater, over Bluetooth
+## Wallas 40 EA cabin heater
 
-The heater is controlled by a 3008 Advanced Control Panel at 192.168.0.90 and
-there is no way in over IP. Every one of the top 1000 TCP ports on it is
+The heater is controlled by a 3008 Advanced Control Panel at 192.168.0.90, which
+uploads to iotwallas.net every few minutes over WiFi.
+[lib/devices/wallas.rb](lib/devices/wallas.rb) reads the measurements back from
+the API behind the "Wallas Remote" link, for `/metrics/wallas` and the status
+page at `/wallas`. It is monitoring only, nothing is sent to the heater.
+
+Set `WALLAS_LINK` to that link in the environment of the hems service
+(`sudo systemctl edit hems`). It carries the client token, so keep it out of the
+repo, and double any `%` in it since systemd expands those:
+
+    [Service]
+    Environment="WALLAS_LINK=https://iotwallas.net/api2/r.php?..."
+
+The panel has to be on the WiFi and reach the real iotwallas.net, so a DNAT rule
+from the experiments below must be gone. `wallas_data_age_seconds` tells how old
+the last upload is, and is -1 when there is none in the last 24 hours.
+
+## Wallas over Bluetooth
+
+Not in use for now: hems does not read the agent described here, but it is kept
+together with what is known about the protocol.
+
+There is no local way in over IP. Every one of the top 1000 TCP ports on the panel is
 filtered, its WiFi is only an uplink, and impersonating that uplink does not
 work either: redirected to a local server (DNAT on the gateway for
 185.87.110.36:443) the panel connects with SNI iotwallas.net and then rejects a
@@ -39,9 +60,6 @@ What does work is the Bluetooth link the phone app uses.
 [bin/wallas_agent](bin/wallas_agent) runs on a Pi at 192.168.0.15, in radio
 range of the panel (BLE reaches maybe 5 m, so it has to be the same room), holds
 the bonded connection and serves the panel's own fields as JSON.
-[lib/devices/wallas.rb](lib/devices/wallas.rb) reads it, and that is the only
-source: the cloud API behind the "Wallas Remote" link works but needs internet
-and is minutes behind, so it is not used.
 
 Pair once by hand, the panel shows a six digit code that has to be typed within
 about half a minute:
@@ -124,13 +142,8 @@ the setpoint (verified against the panel display) and `STOP`:
     curl -X POST -d '{"target_room_temperature": 24}' http://192.168.0.15:8080/set
     curl -X POST http://192.168.0.15:8080/stop
 
-The agent needs `--allow-write` for those, `Devices::Wallas` exposes
-`target_room_temperature=`, `extra_water_pump=`, `stop`, `start` and
-`command_panel` for verbs that are not mapped yet, and `/wallas` is a control
-page with the current values, the setpoint, the extra water pump and start/stop.
-Start there needs a confirmation box ticked, since it runs a glow plug and a five
-minute ignition.
+The agent needs `--allow-write` for those, and takes raw commands on `/write` for
+verbs that are not mapped yet.
 
 `START` is not in either capture, it was a guess that turned out right: it starts
-the heater. `/wallas` keeps a confirmation box in front of it all the same, since
-a stray click runs a five minute ignition.
+the heater, which runs a glow plug and a five minute ignition.

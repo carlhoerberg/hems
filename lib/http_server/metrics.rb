@@ -71,11 +71,11 @@ class HTTPServer
         when "/metrics/goe"
           @@goe.result_with_hash({ t:, m: @devices.goe.measurements })
         when "/metrics/wallas"
-          if (state = @devices.wallas.state)
-            @@wallas.result_with_hash({ t:, state: })
+          if (wallas = @devices.wallas)
+            @@wallas.result_with_hash({ t:, m: wallas.measurements })
           else
             res.status = 503
-            "Wallas Bluetooth gateway unreachable"
+            "WALLAS_LINK is not set"
           end
         else
           res.status = 404

@@ -1,85 +1,123 @@
 require "net/http"
 require "json"
 require "uri"
+require "time"
 
 class Devices
   # Wallas 40 EA cabin diesel heater, through its 3008 control panel.
   #
-  # The panel has no interface over IP and its cloud cannot be impersonated (it
-  # validates the server certificate), so everything goes over Bluetooth:
-  # bin/wallas_agent runs on a Pi in radio range of the panel, holds the bonded
-  # connection and serves the panel's own fields. See the README for the protocol.
+  # The panel uploads to iotwallas.net every few minutes, and this reads the same
+  # API the "Wallas Remote" link opens. The link carries the client token, so it
+  # comes from WALLAS_LINK:
+  #   https://iotwallas.net/api2/r.php?<base64 of client=...&params=...>
+  #
+  # Monitoring only. The panel can also be read and controlled over Bluetooth
+  # with bin/wallas_agent, which is not in use for now, see the README.
   class Wallas
-    def initialize(host = "192.168.0.15", port = 8080)
-      @agent = URI("http://#{host}:#{port}")
+    # Measurements the panel uploads, each fetched separately
+    TYPES = {
+      heaterstate: :string,
+      roomtemp: :float,
+      watertemp: :float,
+      burnertemp: :float,
+      burnerfanrpm: :integer,
+      power: :integer,
+      supplyvolt: :float,
+      targetroomtemp: :integer,
+      targetwatertemp: :integer,
+      runtime: :float,
+      starts: :integer,
+      errorcode: :integer,
+    }.freeze
+
+    def initialize(link)
+      @uri = URI(link)
+      @base = @uri.path.sub(%r{/[^/]*\z}, "")
+      @http = Net::HTTP.new(@uri.host, @uri.port)
+      @http.use_ssl = @uri.scheme == "https"
+      @http.open_timeout = 5
+      @http.read_timeout = 10
+      @lock = Mutex.new
     end
 
-    # Everything the panel reports, nil when the gateway is unreachable
-    def state
-      http = Net::HTTP.new(@agent.host, @agent.port)
-      http.open_timeout = 2
-      http.read_timeout = 4
-      res = http.get("/state")
-      return nil unless res.is_a?(Net::HTTPSuccess)
-      state = JSON.parse(res.body)
-      state["values"] ? state : nil
-    rescue StandardError, JSON::ParserError
-      nil
-    end
-
-    def values
-      state&.fetch("values")
+    # Latest value of everything in TYPES, nil for those without recent data, and
+    # updated_at, when the panel last uploaded. It goes quiet for minutes at a time.
+    def measurements
+      connect do
+        updated_at = nil
+        values = TYPES.to_h do |type, cast|
+          value, date = latest(type)
+          updated_at = Time.parse(date) if type == :roomtemp && date
+          [type, convert(value, cast)]
+        end
+        values.merge(updated_at:)
+      end
     end
 
     def room_temperature
-      values&.dig("room_temperature")
+      measurement(:roomtemp)
     end
 
     def coolant_temperature
-      values&.dig("coolant_temperature")
-    end
-
-    # 0 = off, 3 = idle/paused
-    def heater_state
-      values&.dig("state")
-    end
-
-    # The panel's own command, "SET RTT=<hundredths of a Kelvin>"
-    def target_room_temperature=(celsius)
-      post("/set", JSON.generate(target_room_temperature: celsius.to_f))
-    end
-
-    def extra_water_pump=(on)
-      post("/set", JSON.generate(extra_water_pump: on ? 1 : 0))
-    end
-
-    def stop
-      post("/stop", "")
-    end
-
-    # Runs the glow plug and a five minute ignition sequence
-    def start
-      post("/start", "")
-    end
-
-    def power=(on)
-      on ? start : stop
-    end
-
-    # Raw command to the panel, for verbs that are not mapped yet
-    def command_panel(payload)
-      post("/write", payload)
+      measurement(:watertemp)
     end
 
     private
 
-    def post(path, body)
-      http = Net::HTTP.new(@agent.host, @agent.port)
-      http.open_timeout = 2
-      http.read_timeout = 5
-      res = http.post(path, body, "Content-Type" => "application/json")
-      raise "Wallas agent #{path}: #{res.code} #{res.body}" unless res.is_a?(Net::HTTPSuccess)
-      true
+    def measurement(type)
+      connect { convert(latest(type).first, TYPES.fetch(type)) }
+    end
+
+    # One connection for all the requests in the block
+    def connect
+      @lock.synchronize { @http.start { yield } }
+    end
+
+    # Latest value and timestamp of one measurement, [value, date] or [nil, nil].
+    # The panel can be quiet for a long time, so widen the window when the short
+    # one comes back empty.
+    def latest(type, ranges = ["1h", "24h"])
+      ranges.each do |range|
+        body = request(Net::HTTP::Post.new("#{@base}/ajax/ajax_dots_influxdb.php?type=#{type}&range=#{range}"))
+        points = JSON.parse(body)
+        point = points.reverse.find { _1["value"] }
+        return [point["value"], point["date"]] if point
+      end
+      [nil, nil]
+    rescue JSON::ParserError
+      [nil, nil]
+    end
+
+    # The session comes from opening the remote link, renew it when it expires
+    def request(req, retried = false)
+      req["Cookie"] = session
+      res = @http.request(req)
+      if res.is_a?(Net::HTTPSuccess) && !res.body.to_s.empty?
+        res.body
+      elsif retried
+        raise "Unexpected response from #{req.path}: #{res.code} #{res.body.to_s[0, 100]}"
+      else
+        @session = nil
+        request(req, true)
+      end
+    end
+
+    def session
+      @session ||= begin
+        res = @http.request(Net::HTTP::Get.new(@uri.request_uri))
+        cookie = res.get_fields("set-cookie")&.find { _1.start_with?("PHPSESSID") }
+        raise "No session cookie from #{@uri.path}: #{res.code}" unless cookie
+        cookie.split(";").first
+      end
+    end
+
+    def convert(value, cast)
+      return nil if value.nil?
+      case cast
+      when :float then Float(value)
+      when :integer then Integer(value, exception: false) || Float(value).round
+      else value
+      end
     end
   end
 end

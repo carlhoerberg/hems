@@ -74,7 +74,7 @@ class Devices
     @gencomm = GenComm.new("192.168.0.10", unit: 1)
     @victron = Victron.new("192.168.0.202")
     @goe = GoE.new("go-echarger_274452")
-    # Through the Bluetooth gateway next to the panel, the only way in
-    @wallas = Wallas.new("192.168.0.15")
+    # The link carries the client token to the Wallas cloud, see the README
+    @wallas = Wallas.new(ENV["WALLAS_LINK"]) unless ENV["WALLAS_LINK"].to_s.empty?
   end
 end
