@@ -24,6 +24,7 @@ Main application at: [lib/energy_management.rb](lib/energy_management.rb)
 * [Ecowitt weather station](lib/devices/ecowitt.rb) — weather station, Modbus RTU
 * [Östberg HERU](lib/devices/heru.rb) — FTX ventilation, Modbus TCP (9600 baud through a Waveshare RS485 gateway)
 * [Wallas 40 EA](lib/devices/wallas.rb) — cabin diesel heater, BLE through [bin/wallas_agent](bin/wallas_agent), cloud HTTPS as fallback (see below)
+* [MCZ pellet stove](lib/devices/mcz.rb) — Maestro+ WiFi module, MyMCZ cloud HTTPS only (see below)
 
 ## Wallas 40 EA cabin heater, over Bluetooth
 
@@ -134,3 +135,24 @@ minute ignition.
 `START` is not in either capture, it was a guess that turned out right: it starts
 the heater. `/wallas` keeps a confirmation box in front of it all the same, since
 a stray click runs a five minute ignition.
+
+## MCZ pellet stove, through the MyMCZ cloud
+
+The stove's Maestro+ WiFi module is at 192.168.0.135, but it has nothing to
+talk to on the LAN: every TCP port is closed or filtered. The websocket on :81
+that older Maestro boards serve only exists while the module runs its own setup
+access point. So [lib/devices/mcz.rb](lib/devices/mcz.rb) uses the same cloud
+API as the MyMCZ app (s.maestro.mcz.it), as reverse engineered by
+[Robbe-B/maestro_mcz](https://github.com/Robbe-B/maestro_mcz).
+
+It logs in with the MyMCZ account, so the hems service needs `MCZ_USER` and
+`MCZ_PASSWORD` in its environment, for example through a systemd drop-in:
+
+    sudo systemctl edit hems
+    [Service]
+    Environment=MCZ_USER=... MCZ_PASSWORD=...
+
+Readings are cached for 30 seconds. They are served as `/metrics/mcz`, and the
+control page is at `/mcz`. Commands look up their sensor ids in the stove
+model, because these differ between stove generations (M1 and M2). On M2 the
+on/off command is a toggle, so it is only sent when the state differs.

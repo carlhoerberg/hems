@@ -1,0 +1,24 @@
+# TYPE mcz_cloud_connected gauge
+mcz_cloud_connected <%=m["IsConnected"] ? 1 : 0%>
+<% if m["IsConnected"] %>
+<% bool = ->(v) { v == true ? 1 : v == false ? 0 : v } %>
+<% [
+  ["mcz_temperature", "gauge", { "Room" => m["temp_amb_install"], "Flue gas" => m["temp_fumi"], "Board" => m["temp_scheda"] }],
+  ["mcz_target_temperature", "gauge", { nil => m["set_amb1"] }],
+  ["mcz_power_level", "gauge", { "Set" => m["set_pot_man"], "Actual" => m["potenza_att"] }],
+  ["mcz_state", "gauge", { nil => m["stato_stufa"] }],
+  ["mcz_fan_rpm", "gauge", { "Flue gas" => m["vel_real_ventola_fumi"] }],
+  ["mcz_auger_speed", "gauge", { nil => m["vel_real_coclea"] }],
+  ["mcz_pressure", "gauge", { nil => m["pressione"] }],
+  ["mcz_hours_to_service", "gauge", { nil => m["ore_prox_manut"] }],
+  ["mcz_in_error", "gauge", { nil => bool.(m["IsInError"]) }],
+].each do |metric, type, samples| %>
+# TYPE <%=metric%> <%=type%>
+<% samples.each do |name, value| %><% if value.is_a?(Numeric) %>
+<%=metric%><%=name ? "{name=\"#{name}\"}" : ""%> <%=value%>
+<% end %><% end %>
+<% end %>
+<% end %>
+
+# TYPE metrics_gather_time gauge
+metrics_gather_time{device="mcz"} <%=Process.clock_gettime(Process::CLOCK_MONOTONIC) - t%>

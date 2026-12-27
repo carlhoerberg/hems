@@ -16,9 +16,10 @@ require_relative "./devices/gencomm"
 require_relative "./devices/victron"
 require_relative "./devices/goe"
 require_relative "./devices/wallas"
+require_relative "./devices/mcz"
 
 class Devices
-  attr_reader :next3, :sdmo, :eta, :starlink, :shelly, :unifi, :topas, :weco, :ecowitt, :envistar, :casa, :heru, :grundfos, :lk, :gencomm, :victron, :goe, :wallas
+  attr_reader :next3, :sdmo, :eta, :starlink, :shelly, :unifi, :topas, :weco, :ecowitt, :envistar, :casa, :heru, :grundfos, :lk, :gencomm, :victron, :goe, :wallas, :mcz
 
   def initialize
     @next3 = Next3.new("192.168.0.201")
@@ -76,5 +77,7 @@ class Devices
     @goe = GoE.new("go-echarger_274452")
     # Through the Bluetooth gateway next to the panel, the only way in
     @wallas = Wallas.new("192.168.0.15")
+    # The pellet stove at 192.168.0.135 has no interface on the LAN, only the MCZ cloud
+    @mcz = MCZ.new
   end
 end

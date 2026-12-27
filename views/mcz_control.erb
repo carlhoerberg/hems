@@ -1,0 +1,52 @@
+<html>
+  <head>
+    <title>MCZ</title>
+  </head>
+  <body>
+    <h1>MCZ pellet stove</h1>
+    <% if m.nil? %>
+      <p>MCZ cloud unreachable.</p>
+    <% elsif !m["IsConnected"] %>
+      <p>Stove not connected to the MCZ cloud.</p>
+    <% else %>
+      <p>
+        <strong><%=on ? "On" : "Off"%></strong>
+        (state <%=m["stato_stufa"]%><%=m["fase_op"] ? ", #{ERB::Util.html_escape(m["fase_op"])}" : ""%><%=m["sub_fase_op"] ? " #{ERB::Util.html_escape(m["sub_fase_op"])}" : ""%>),
+        room <%=m["temp_amb_install"]%> °C,
+        flue gas <%=m["temp_fumi"]%> °C,
+        power <%=m["potenza_att"]%><%=m["IsInError"] ? ", <strong>in error</strong> (last alarm #{ERB::Util.html_escape(m["last_alarm"])})" : ""%>
+      </p>
+      <form method="post">
+        <label>
+          <input type="checkbox" name="confirm" value="1">
+          I know the stove will run its ignition sequence
+        </label>
+        <button name="action" value="on">On</button>
+        <button name="action" value="off">Off</button>
+      </form>
+      <form method="post">
+        <label>Target room temperature
+          <input type="number" name="target_room_temperature" min="5" max="40" step="0.5"
+                 value="<%=m["set_amb1"]%>">
+        </label>
+        <input type="submit" value="Set">
+      </form>
+      <form method="post">
+        <label>Power level
+          <input type="number" name="power_level" min="1" max="5" step="1"
+                 value="<%=m["set_pot_man"]%>">
+        </label>
+        <input type="submit" value="Set">
+      </form>
+      <h2>Values</h2>
+      <table>
+        <%m.sort.each do |key, value|%>
+          <tr>
+            <td><%=ERB::Util.html_escape(key)%></td>
+            <td><%=ERB::Util.html_escape(value)%></td>
+          </tr>
+        <%end%>
+      </table>
+    <% end %>
+  </body>
+</html>
