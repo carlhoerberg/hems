@@ -28,7 +28,9 @@ class Devices
     end
 
     def values
-      state&.fetch("values")
+      snapshot = state
+      return nil unless snapshot && snapshot["connected"] && snapshot["ready"] != false
+      snapshot["values"] unless snapshot["values"].empty?
     end
 
     def room_temperature
@@ -39,7 +41,7 @@ class Devices
       values&.dig("coolant_temperature")
     end
 
-    # 0 = off, 3 = idle/paused
+    # 0 = off, 3 = on (including ignition, burning, cooldown and pause)
     def heater_state
       values&.dig("state")
     end

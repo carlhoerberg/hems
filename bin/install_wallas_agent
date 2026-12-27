@@ -56,6 +56,8 @@ if ! bluetoothctl info "$MAC" 2>/dev/null | grep -q "Paired: yes"; then
 fi
 
 sudo systemctl daemon-reload
-sudo systemctl enable --now wallas-agent
+sudo systemctl enable wallas-agent
+# enable --now does not restart an already running agent after an update.
+sudo systemctl restart wallas-agent
 echo "Done, wallas-agent is $(systemctl is-active wallas-agent)."
 REMOTE

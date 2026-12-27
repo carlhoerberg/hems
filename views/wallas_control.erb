@@ -6,6 +6,10 @@
     <h1>Wallas control</h1>
     <% if state.nil? %>
       <p>Bluetooth gateway unreachable.</p>
+    <% elsif !state.fetch("ready", state["connected"] && !state["values"].empty?) %>
+      <p><%=state["connected"] ? "Waiting for fresh heater data." : "Panel not connected over Bluetooth."%></p>
+      <% if state["age"] %><p>Last heater data received <%=state["age"]%> s ago.</p><% end %>
+      <% if state["error"] %><p><%=ERB::Util.html_escape(state["error"])%></p><% end %>
     <% else %>
       <% v = state["values"] %>
       <p>

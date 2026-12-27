@@ -14,7 +14,7 @@ cannot reach the panel itself. Pair the panel once by hand before starting it
 
   bin/wallas_agent --mac 3C:E9:0E:96:69:3E [--port 8080] [--allow-write]
 
-  GET  /state  -> {"fields": {...}, "values": {...}, "age": 12.3}
+  GET  /state  -> {"connected": true, "ready": true, "fields": {...}, "values": {...}, "age": 12.3}
   POST /set    -> {"target_room_temperature": 21.5}, needs --allow-write
   POST /set    -> {"extra_water_pump": 1}
   POST /stop   -> stop the heater, POST /start to start it (assumed verb)
@@ -128,18 +128,24 @@ def convert(kind, raw):
 
 
 class Panel:
-    def __init__(self, mac, allow_write):
+    def __init__(self, mac, allow_write, stale_after=120):
         self.mac = mac
         self.allow_write = allow_write
         self.lock = threading.Lock()
         self.fields = {}        # raw "index" -> value, as the panel sends them
         self.status = None      # the separate 8d4bcc34 string
         self.updated_at = 0.0
+        self.connected_at = 0.0
+        self.stale_after = stale_after
+        self.last_error = None
         self.connected = False
         self.notifying = False   # subscriptions are per connection, and BlueZ
                                  # keeps the link across a restart of this agent
         self.field_char_paths = set()  # resolved paths of FIELD_CHARS, set on connect
 
+        # Both the watchdog and HTTP handlers use D-Bus while GLib dispatches
+        # signals. Without this initialization dbus-glib can corrupt its heap.
+        dbus.mainloop.glib.threads_init()
         dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
         self.bus = dbus.SystemBus()
         self.path = "/org/bluez/hci0/dev_" + mac.replace(":", "_")
@@ -175,11 +181,21 @@ class Panel:
         if not props.get("Connected"):
             print("connecting to %s" % self.mac, flush=True)
             device.Connect()
-            for _ in range(20):
-                if self.properties(self.path, "org.bluez.Device1").get("ServicesResolved"):
-                    break
-                time.sleep(0.5)
-        self.connected = True
+        # A link may drop during discovery, and an existing link may not have
+        # resolved services yet either. Never invent a successful connection
+        # after the discovery wait expires.
+        for _ in range(20):
+            props = self.properties(self.path, "org.bluez.Device1")
+            self.connected = bool(props.get("Connected"))
+            if not self.connected:
+                raise RuntimeError("panel disconnected during service discovery")
+            if props.get("ServicesResolved"):
+                break
+            time.sleep(0.5)
+        else:
+            raise RuntimeError("panel service discovery timed out")
+        if not self.connected_at:
+            self.connected_at = time.monotonic()
         subscribed = 0
         chars = self.characteristics()
         self.field_char_paths = {chars[uuid] for uuid in FIELD_CHARS if uuid in chars}
@@ -198,7 +214,10 @@ class Panel:
                     subscribed += 1
                 else:
                     print("subscribe %s failed: %s" % (uuid, e), flush=True)
-        self.notifying = subscribed > 0
+        self.notifying = subscribed == len(NOTIFY)
+        if not self.notifying:
+            raise RuntimeError("only %d/%d notification subscriptions active" % (subscribed, len(NOTIFY)))
+        self.last_error = None
 
     def set(self, name, value):
         """Turn a named value into the panel's own command syntax"""
@@ -241,8 +260,12 @@ class Panel:
             return
         if interface == "org.bluez.Device1" and "Connected" in changed:
             self.connected = bool(changed["Connected"])
-            if not self.connected:
+            if self.connected:
+                self.connected_at = time.monotonic()
+            else:
+                self.connected_at = 0.0
                 self.notifying = False
+                self.field_char_paths = set()
             print("connected: %s" % self.connected, flush=True)
             return
         if interface != "org.bluez.GattCharacteristic1" or "Value" not in changed:
@@ -275,10 +298,10 @@ class Panel:
                         and index not in NOISY:
                     print("%s (%d): %s -> %s" % (name, index, previous, value), flush=True)
                 self.fields[index] = value
-                self.updated_at = time.time()
+                self.updated_at = time.monotonic()
             elif text.strip():
                 self.status = text.strip()
-                self.updated_at = time.time()
+                # Firmware/wifi heartbeats are not fresh heater telemetry.
 
     def snapshot(self):
         with self.lock:
@@ -294,9 +317,14 @@ class Panel:
         if "phase_code" in values:
             code = values["phase_code"]
             values["phase"] = PHASES.get(code, "Unknown (%s)" % code)
+        age = time.monotonic() - updated_at if updated_at else None
         return {
             "connected": self.connected,
-            "age": round(time.time() - updated_at, 1) if updated_at else None,
+            "ready": bool(self.connected and self.notifying and fields and
+                          updated_at >= self.connected_at and age is not None and
+                          age <= self.stale_after),
+            "age": round(age, 1) if age is not None else None,
+            "error": self.last_error,
             "status": status,
             "values": values,
             "fields": {str(k): v for k, v in sorted(fields.items())},
@@ -307,26 +335,37 @@ class Panel:
     # immediately after our own disconnect makes BlueZ abort the attempt
     # (le-connection-abort-by-local), hence the pause before connecting again.
     def watchdog(self, poll, stale_after):
-        started = time.time()
         while True:
             try:
-                connected = bool(self.properties(self.path, "org.bluez.Device1").get("Connected"))
-                quiet = time.time() - (self.updated_at or started)
-                if not connected:
-                    self.connect()
-                elif not self.notifying:
-                    # connected but not subscribed, which is where a restart of
-                    # this agent leaves us: BlueZ holds the link, we hold nothing
-                    print("connected without subscriptions, subscribing", flush=True)
-                    self.connect()
-                elif quiet > stale_after:
-                    print("no data for %ds, reconnecting" % quiet, flush=True)
-                    self.device().Disconnect()
-                    time.sleep(5)
-                    self.connect()
-            except dbus.DBusException as e:
+                self.check_connection(stale_after)
+            except (dbus.DBusException, RuntimeError) as e:
+                self.last_error = str(e)
                 print("watchdog: %s" % e, flush=True)
             time.sleep(poll)
+
+    def check_connection(self, stale_after):
+        self.connected = bool(self.properties(self.path, "org.bluez.Device1").get("Connected"))
+        if not self.connected:
+            self.notifying = False
+            self.connected_at = 0.0
+            self.connect()
+            return
+        if not self.connected_at:
+            self.connected_at = time.monotonic()
+        # Give each new connection a whole grace period, even when the last
+        # reading belonged to a previous connection several hours ago.
+        quiet = time.monotonic() - max(self.updated_at, self.connected_at)
+        if quiet > stale_after:
+            print("no heater data for %ds, reconnecting" % quiet, flush=True)
+            self.device().Disconnect()
+            self.connected = False
+            self.notifying = False
+            self.connected_at = 0.0
+            time.sleep(5)
+            self.connect()
+        elif not self.notifying:
+            print("connected without subscriptions, subscribing", flush=True)
+            self.connect()
 
 class Handler(BaseHTTPRequestHandler):
     panel = None
@@ -392,11 +431,11 @@ def main():
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--poll", type=int, default=15, help="seconds between link checks")
     parser.add_argument("--stale", type=int, default=120,
-                        help="reconnect when no notification has arrived for this long")
+                        help="reconnect when no heater telemetry has arrived for this long")
     parser.add_argument("--allow-write", action="store_true", help="enable POST /write")
     args = parser.parse_args()
 
-    panel = Panel(args.mac, args.allow_write)
+    panel = Panel(args.mac, args.allow_write, args.stale)
     Handler.panel = panel
     threading.Thread(target=panel.watchdog, args=(args.poll, args.stale), daemon=True).start()
     server = ThreadingHTTPServer(("0.0.0.0", args.port), Handler)

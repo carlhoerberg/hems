@@ -67,6 +67,23 @@ Then install it as a service on that Pi with
 It runs as a normal user (org.bluez lets the desktop user in) and reconnects
 after a restart or a lost link on its own.
 
+`GET /state` reports `connected` for the Bluetooth link and `ready` when heater
+telemetry is fresh. `age` counts seconds since the last heater field, excluding
+firmware and WiFi heartbeats; `error` records the latest connection or discovery
+failure. Old fields remain available for diagnostics while `ready` is false,
+but the Ruby temperature accessors and metrics omit those stale readings.
+
+If it stays disconnected despite `bluetoothctl info` showing `Paired: yes`,
+inspect `journalctl -u wallas-agent` on the Pi. A Bluetooth trace (`sudo btmon`)
+can distinguish radio failures from authentication failures. An encryption MIC
+failure can indicate mismatched saved pairing keys: re-pair with the six-digit
+code on the panel display. Do not remove the existing pairing until someone can
+read that code. Bluetooth traces may include pairing keys, so do not share them
+unredacted.
+
+Regression checks: `python3 -B test/wallas_agent_test.py` and
+`ruby test/wallas_test.rb`.
+
 ### The panel's GATT services
 
 | Service | What it is |
