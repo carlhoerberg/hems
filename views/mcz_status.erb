@@ -1,0 +1,22 @@
+<html>
+  <head>
+    <title>MCZ</title>
+  </head>
+  <body>
+    <% stoves.each do |stove| %>
+      <h1><%=ERB::Util.html_escape(stove.name)%></h1>
+      <p><%=ERB::Util.html_escape(stove.phase)%><%=stove.connected? ? "" : ", not connected to the cloud"%></p>
+      <% { "Status" => stove.status, "State" => stove.state }.each do |title, fields| %>
+        <h2><%=title%></h2>
+        <table>
+          <%fields.sort.each do |key, value|%>
+            <tr>
+              <td><%=ERB::Util.html_escape(key)%></td>
+              <td><%=ERB::Util.html_escape(value)%></td>
+            </tr>
+          <%end%>
+        </table>
+      <% end %>
+    <% end %>
+  </body>
+</html>

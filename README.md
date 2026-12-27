@@ -24,6 +24,25 @@ Main application at: [lib/energy_management.rb](lib/energy_management.rb)
 * [Ecowitt weather station](lib/devices/ecowitt.rb) — weather station, Modbus RTU
 * [Östberg HERU](lib/devices/heru.rb) — FTX ventilation, Modbus TCP (9600 baud through a Waveshare RS485 gateway)
 * [Wallas 40 EA](lib/devices/wallas.rb) — cabin diesel heater, monitored through the Wallas cloud, HTTPS/JSON (see below)
+* [MCZ Ego Hydromatic 8](lib/devices/mcz.rb) — pellet stove in Sportstugan, monitored through the MCZ Maestro+ cloud, HTTPS/JSON (see below)
+
+## MCZ pellet stove
+
+The Ego Hydromatic 8 in Sportstugan (board M2X.HYD) is read through the cloud
+behind the Maestro+ app, for `/metrics/mcz` and the status page at `/mcz`. It is
+monitoring only, nothing is sent to the stove. All stoves on the account are
+included, labelled with their name in the app.
+
+Set the login of the app in the environment of the hems service
+(`sudo systemctl edit hems`), and double any `%` since systemd expands those:
+
+    [Service]
+    Environment="MCZ_USER=..." "MCZ_PASSWORD=..."
+
+The API is undocumented and the fields differ between models. Every number the
+stove reports is exported as `mcz_status{field="..."}` and `mcz_state{field="..."}`
+with the API's own names, and `/mcz` shows the text fields too. The water side
+has no names of its own until its fields have been identified there.
 
 ## Wallas 40 EA cabin heater
 

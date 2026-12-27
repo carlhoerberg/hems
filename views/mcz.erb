@@ -1,0 +1,40 @@
+# TYPE mcz_connected gauge
+<% stoves.each do |s| %>
+mcz_connected{stove="<%=s.name%>"} <%=s.connected? ? 1 : 0%>
+<% end %>
+
+# TYPE mcz_phase gauge
+<% stoves.each do |s| %>
+<% next if s.phase.nil? %>
+mcz_phase{stove="<%=s.name%>",phase="<%=s.phase%>"} 1
+<% end %>
+
+# TYPE mcz_temperature gauge
+<% stoves.each do |s| %>
+<% { "Room" => s.field("temp_amb_install", "temp_amb1"), "Flue gas" => s.field("temp_fumi") }.each do |name, value| %>
+<% next if value.nil? %>
+mcz_temperature{stove="<%=s.name%>",name="<%=name%>"} <%=value%>
+<% end %>
+<% end %>
+
+# TYPE mcz_target_temperature gauge
+<% stoves.each do |s| %>
+<% next if s.field("set_amb1").nil? %>
+mcz_target_temperature{stove="<%=s.name%>",name="Room"} <%=s.field("set_amb1")%>
+<% end %>
+
+# Every number and boolean the stove reports, by the API's own names. The fields
+# differ between models and those of the hydro ones are not identified yet.
+<% { "mcz_status" => :status, "mcz_state" => :state }.each do |metric, source| %>
+# TYPE <%=metric%> gauge
+<% stoves.each do |s| %>
+<% s.public_send(source).each do |field, value| %>
+<% value = { true => 1, false => 0 }.fetch(value, value) %>
+<% next unless value.is_a?(Numeric) %>
+<%=metric%>{stove="<%=s.name%>",field="<%=field%>"} <%=value%>
+<% end %>
+<% end %>
+<% end %>
+
+# TYPE metrics_gather_time gauge
+metrics_gather_time{device="mcz"} <%=Process.clock_gettime(Process::CLOCK_MONOTONIC) - t%>

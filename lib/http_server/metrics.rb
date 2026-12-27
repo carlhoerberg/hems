@@ -23,6 +23,7 @@ class HTTPServer
     @@gencomm = ERB.new(File.read(File.join(__dir__, "..", "..", "views", "gencomm.erb")))
     @@victron = ERB.new(File.read(File.join(__dir__, "..", "..", "views", "victron.erb")))
     @@wallas = ERB.new(File.read(File.join(__dir__, "..", "..", "views", "wallas.erb")))
+    @@mcz = ERB.new(File.read(File.join(__dir__, "..", "..", "views", "mcz.erb")))
     @@goe = ERB.new(File.read(File.join(__dir__, "..", "..", "views", "goe.erb")))
 
     def do_GET(req, res)
@@ -76,6 +77,13 @@ class HTTPServer
           else
             res.status = 503
             "WALLAS_LINK is not set"
+          end
+        when "/metrics/mcz"
+          if (mcz = @devices.mcz)
+            @@mcz.result_with_hash({ t:, stoves: mcz.stoves })
+          else
+            res.status = 503
+            "MCZ_USER and MCZ_PASSWORD are not set"
           end
         else
           res.status = 404
