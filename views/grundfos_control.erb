@@ -48,8 +48,12 @@
     </form>
 
     <h3>Max Flow Limit</h3>
+    <p>
+      Requested: <%=max_flow_limit_requested ? "on" : "off"%>, <%=requested_max_flow_limit%> m³/h.
+      Reported by pump: <%=status[:max_flow_limit_enabled] ? "on" : "off"%>, <%=max_flow_limit%> m³/h.
+    </p>
     <form method="post" style="display:inline">
-      <input type="submit" name="action" value="<%=status[:max_flow_limit_enabled] ? 'Disable Flow Limit' : 'Enable Flow Limit'%>">
+      <input type="submit" name="action" value="<%=max_flow_limit_requested ? 'Disable Flow Limit' : 'Enable Flow Limit'%>">
     </form>
     <form method="post" style="display:inline">
       <label>Limit (m³/h):

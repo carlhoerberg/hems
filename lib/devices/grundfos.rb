@@ -39,8 +39,15 @@ class Devices
       write_control_bit(4, true)
     end
 
+    # A limit of 0 (the default) would throttle the pump to min speed
     def max_flow_limit_enabled=(enabled)
+      raise ArgumentError, "Set a flow limit before enabling it" if enabled && requested_max_flow_limit.zero?
       write_control_bit(5, enabled)
+    end
+
+    # What we have asked for, status[:max_flow_limit_enabled] is what the pump reports
+    def max_flow_limit_requested?
+      @modbus.read_holding_register(100)[5] == 1
     end
 
     # Control mode (register 102)
@@ -128,6 +135,10 @@ class Devices
     # Max flow limit (register 106) - 0.01 m3/h scale
     def max_flow_limit
       @modbus.read_input_register(344) / 100.0
+    end
+
+    def requested_max_flow_limit
+      @modbus.read_holding_register(105) / 100.0
     end
 
     def max_flow_limit=(v)

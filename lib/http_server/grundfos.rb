@@ -20,6 +20,8 @@ class HTTPServer
         feedback_sensor: @grundfos.feedback_sensor,
         process_feedback: @grundfos.process_feedback,
         max_flow_limit: @grundfos.max_flow_limit,
+        max_flow_limit_requested: @grundfos.max_flow_limit_requested?,
+        requested_max_flow_limit: @grundfos.requested_max_flow_limit,
         status: @grundfos.status,
         measurements:,
         counters: @grundfos.counters,
