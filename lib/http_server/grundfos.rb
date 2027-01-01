@@ -8,19 +8,20 @@ class HTTPServer
 
     def do_GET(req, res)
       res.content_type = "text/html"
-      user_setpoint = @grundfos.measurements[:user_setpoint]
+      measurements = @grundfos.measurements
       res.body = @@view.result_with_hash({
         controlmode: @grundfos.controlmode,
         operationmode: @grundfos.operationmode,
-        setpoint: user_setpoint,
-        head_setpoint: @grundfos.feedback_max * user_setpoint / 100.0,
+        setpoint: measurements[:user_setpoint],
+        head_setpoint: @grundfos.head_setpoint,
+        head_range: @grundfos.head_range,
         feedback_max: @grundfos.feedback_max,
         feedback_unit: @grundfos.feedback_unit,
         feedback_sensor: @grundfos.feedback_sensor,
         process_feedback: @grundfos.process_feedback,
         max_flow_limit: @grundfos.max_flow_limit,
         status: @grundfos.status,
-        measurements: @grundfos.measurements,
+        measurements:,
         counters: @grundfos.counters,
         alarm: @grundfos.alarm,
         alarm_name: @grundfos.alarm_name,

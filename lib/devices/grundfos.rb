@@ -107,14 +107,17 @@ class Devices
       @modbus.write_holding_register(102, v)
     end
 
-    # Setpoint (register 104) - 0.01% scale
+    # Actual setpoint (register 308) - 0.01% scale
+    # Closed loop: % of feedback sensor max, NOT the same scale as setpoint=
     def setpoint
       @modbus.read_holding_register(307) / 100.0
     end
 
+    # Requested setpoint (register 104) - 0.01% scale, read back from register 338
+    # Closed loop: % of setpoint range (registers 215-216), open loop: % of nominal frequency
     def setpoint=(v)
       raise ArgumentError, "Setpoint must be between 0 and 100" unless (0..100).include?(v)
-      @modbus.write_holding_register(103, (v * 100).to_i)
+      @modbus.write_holding_register(103, (v * 100).round)
     end
 
     # Max flow limit (register 106) - 0.01 m3/h scale
@@ -447,15 +450,26 @@ class Devices
       SENSOR_UNITS[@modbus.read_input_register(208)] || "unknown"
     end
 
-    # Head setpoint in sensor units (bar, m, kPa depending on config)
+    # Lowest and highest head the pump can be set to, in sensor units
+    def head_range
+      max = feedback_max
+      range = setpoint_range
+      [max * range[:min_pct] / 100.0, max * range[:max_pct] / 100.0]
+    end
+
+    # Requested head in sensor units (bar, m, kPa depending on config).
+    # The requested setpoint is a percentage of the setpoint range, not of
+    # the sensor max: head = setpoint * (max - min) + min
     def head_setpoint
-      feedback_max * setpoint / 100.0
+      min, max = head_range
+      user_setpoint = @modbus.read_input_register(337) / 100.0
+      min + (max - min) * user_setpoint / 100.0
     end
 
     def head_setpoint=(v)
-      max = feedback_max
-      raise ArgumentError, "Head setpoint must be between 0 and #{max}" unless v >= 0 && v <= max
-      self.setpoint = (v / max.to_f) * 100
+      min, max = head_range
+      raise ArgumentError, "Head setpoint must be between #{min} and #{max}" unless v.between?(min, max)
+      self.setpoint = (v - min) / (max - min) * 100
     end
 
     private
