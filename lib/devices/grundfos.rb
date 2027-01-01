@@ -26,8 +26,13 @@ class Devices
       write_control_bit(1, enabled)
     end
 
+    # The pump resets on the rising edge only and may not lower the bit itself,
+    # so start from a low bit and lower it again afterwards
     def reset_alarm
-      write_control_bit(2, true)
+      [false, true, false].each_with_index do |value, i|
+        sleep 0.5 unless i.zero? # let the pump see each level
+        write_control_bit(2, value)
+      end
     end
 
     def copy_to_local
@@ -475,7 +480,7 @@ class Devices
     private
 
     def write_control_bit(bit, value)
-      current = @modbus.read_holding_register(100) rescue 0
+      current = @modbus.read_holding_register(100)
       if value
         current |= (1 << bit)
       else

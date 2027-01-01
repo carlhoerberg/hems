@@ -160,6 +160,7 @@ class HTTPServer
 
     def content_type=(type)
       self.headers ||= {}
+      type = "#{type}; charset=utf-8" if type == "text/html"
       self.headers["Content-Type"] = type
     end
 
